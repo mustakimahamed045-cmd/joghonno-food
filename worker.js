@@ -64,8 +64,28 @@ export default {async fetch(r,e){
   await ensureStaffSchema(e);const role=p.startsWith("/api/kitchen/")?"kitchen":"delivery",staff=await getStaffSession(r,e,role);
   if(!staff)return J({ok:false,error:"লগইন প্রয়োজন অথবা এই পেজে আপনার অনুমতি নেই।"},401);
   if(p==="/api/kitchen/me"||p==="/api/delivery/me")return J({ok:true,user:{id:staff.id,username:staff.username,displayName:staff.display_name,role:staff.role}});
+  if(p==="/api/kitchen/delivery-staff"&&r.method==="GET"){
+   const users=await e.DB.prepare("SELECT id,display_name,phone FROM staff_users WHERE role='delivery' AND active=1 ORDER BY display_name").all();
+   return J({ok:true,deliveryStaff:users.results});
+  }
+  if(p.startsWith("/api/kitchen/orders/")&&p.endsWith("/assign")&&r.method==="POST"){
+   const id=Number(p.split("/")[4]),b=await r.json(),deliveryUserId=Number(b.deliveryUserId);
+   if(!Number.isInteger(id)||id<=0||!Number.isInteger(deliveryUserId)||deliveryUserId<=0)return J({ok:false,error:"অর্ডার ও Delivery Man নির্বাচন করুন।"},400);
+   const order=await e.DB.prepare("SELECT id,order_status FROM orders WHERE id=?").bind(id).first();
+   const user=await e.DB.prepare("SELECT id FROM staff_users WHERE id=? AND role='delivery' AND active=1").bind(deliveryUserId).first();
+   if(!order||!user)return J({ok:false,error:"অর্ডার অথবা Active Delivery Man পাওয়া যায়নি।"},404);
+   if(!["Ready","Delivery Failed","Assigned"].includes(order.order_status))return J({ok:false,error:"প্রথমে Kitchen থেকে অর্ডার Ready করুন।"},409);
+   const old=await e.DB.prepare("SELECT id FROM delivery_assignments WHERE order_id=? AND assignment_status='active'").bind(id).first();
+   if(old)await e.DB.prepare("UPDATE delivery_assignments SET assignment_status='reassigned' WHERE id=?").bind(old.id).run();
+   const admin=await e.DB.prepare("SELECT id FROM admins ORDER BY id LIMIT 1").first();
+   if(!admin)return J({ok:false,error:"সিস্টেমে Admin record পাওয়া যায়নি।"},500);
+   await e.DB.prepare("INSERT INTO delivery_assignments(order_id,delivery_user_id,assigned_by_admin_id,assignment_status) VALUES(?,?,?,'active')").bind(id,deliveryUserId,admin.id).run();
+   await e.DB.prepare("UPDATE orders SET order_status='Assigned',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(id).run();
+   await e.DB.prepare("INSERT INTO order_status_history(order_id,old_status,new_status,actor_type,actor_id,note) VALUES(?,?,?,?,?,?)").bind(id,order.order_status,"Assigned","kitchen",staff.id,"Kitchen assigned delivery directly").run();
+   return J({ok:true});
+  }
   if(p==="/api/kitchen/orders"&&r.method==="GET"){
-   const orders=await e.DB.prepare("SELECT o.id,o.order_code,o.customer_name,o.mobile,o.address,o.area_id,o.note,o.order_status,o.created_at,o.updated_at,o.subtotal,o.delivery_charge,o.total,d.name area_name FROM orders o LEFT JOIN delivery_areas d ON d.id=o.area_id WHERE o.order_status IN ('Confirmed','Preparing') ORDER BY CASE o.order_status WHEN 'Confirmed' THEN 0 ELSE 1 END,o.created_at ASC").all();
+   const orders=await e.DB.prepare("SELECT o.id,o.order_code,o.customer_name,o.mobile,o.address,o.area_id,o.note,o.order_status,o.created_at,o.updated_at,o.subtotal,o.delivery_charge,o.total,d.name area_name FROM orders o LEFT JOIN delivery_areas d ON d.id=o.area_id WHERE o.order_status IN ('Confirmed','Preparing','Ready') ORDER BY CASE o.order_status WHEN 'Confirmed' THEN 0 WHEN 'Preparing' THEN 1 ELSE 2 END,o.created_at ASC").all();
    const ids=orders.results.map(x=>x.id);let items=[];if(ids.length){const marks=ids.map(()=>"?").join(",");const q=await e.DB.prepare("SELECT order_id,food_name,quantity,unit_price,line_total FROM order_items WHERE order_id IN ("+marks+") ORDER BY id").bind(...ids).all();items=q.results;}
    return J({ok:true,orders:orders.results,items});
   }
