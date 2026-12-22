@@ -9,9 +9,8 @@ const S=async x=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
 async function serveAsset(path,e){const q=await e.DB.prepare("SELECT content,content_type FROM site_asset_chunks WHERE path=? ORDER BY chunk_no").bind(path).all();if(!q.results.length)return new Response("Not found",{status:404});const b64=q.results.map(x=>x.content).join(""),bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));return new Response(bytes,{headers:{"Content-Type":q.results[0].content_type,"Cache-Control":"public, max-age=60"}});}
 const val=(x,d="")=>x===undefined||x===null?d:String(x);
 
-const STAFF_COOKIE="jf_staff_session";
-const staffCookie=t=>STAFF_COOKIE+"="+t+"; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax";
-const clearStaffCookie=()=>STAFF_COOKIE+"=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax";
+const staffCookie=(t,role)=>(role==="kitchen"?"jf_kitchen_session":"jf_delivery_session")+"="+t+"; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax";
+const clearStaffCookie=role=>(role==="kitchen"?"jf_kitchen_session":"jf_delivery_session")+"=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax";
 const hex=b=>Array.from(new Uint8Array(b)).map(v=>v.toString(16).padStart(2,"0")).join("");
 const staffHash=async(password,salt)=>{const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:100000,hash:"SHA-256"},key,256);return hex(bits);};
 const ensureStaffSchema=async e=>{
@@ -24,7 +23,7 @@ const ensureStaffSchema=async e=>{
  await e.DB.prepare("CREATE TABLE IF NOT EXISTS order_status_history (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, old_status TEXT NOT NULL, new_status TEXT NOT NULL, actor_type TEXT NOT NULL, actor_id INTEGER, note TEXT DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(order_id) REFERENCES orders(id) ON DELETE CASCADE)").run();
 };
 const getStaffSession=async(r,e,role)=>{
- const token=getCookie(r,STAFF_COOKIE);if(!token)return null;
+ const token=getCookie(r,role==="kitchen"?"jf_kitchen_session":"jf_delivery_session");if(!token)return null;
  const user=await e.DB.prepare("SELECT u.id,u.username,u.display_name,u.phone,u.role FROM staff_sessions s JOIN staff_users u ON u.id=s.staff_id WHERE s.token_hash=? AND s.expires_at>datetime('now') AND u.active=1").bind(await S(token)).first();
  return user&&(!role||user.role===role)?user:null;
 };
@@ -56,10 +55,10 @@ export default {async fetch(r,e){
   const salt=Uint8Array.from(user.password_salt.match(/.{1,2}/g)||[],x=>parseInt(x,16));
   if(await staffHash(password,salt)!==user.password_hash)return J({ok:false,error:"ইউজারনেম অথবা পাসওয়ার্ড সঠিক নয়।"},401);
   const token=crypto.randomUUID()+crypto.randomUUID();await e.DB.prepare("INSERT INTO staff_sessions(token_hash,staff_id,expires_at) VALUES(?,?,datetime('now','+30 days'))").bind(await S(token),user.id).run();
-  return J({ok:true,user:{id:user.id,username,role}},200,{"Set-Cookie":staffCookie(token)});
+  return J({ok:true,user:{id:user.id,username,role}},200,{"Set-Cookie":staffCookie(token,role)});
  }
  if((p==="/api/kitchen/logout"||p==="/api/delivery/logout")&&r.method==="POST"){
-  const token=getCookie(r,STAFF_COOKIE);if(token)await e.DB.prepare("DELETE FROM staff_sessions WHERE token_hash=?").bind(await S(token)).run();return J({ok:true},200,{"Set-Cookie":clearStaffCookie()});
+  const role=p.includes("/kitchen/")?"kitchen":"delivery",token=getCookie(r,role==="kitchen"?"jf_kitchen_session":"jf_delivery_session");if(token)await e.DB.prepare("DELETE FROM staff_sessions WHERE token_hash=?").bind(await S(token)).run();return J({ok:true},200,{"Set-Cookie":clearStaffCookie(role)});
  }
  if(p.startsWith("/api/kitchen/")||p.startsWith("/api/delivery/")){
   await ensureStaffSchema(e);const role=p.startsWith("/api/kitchen/")?"kitchen":"delivery",staff=await getStaffSession(r,e,role);
