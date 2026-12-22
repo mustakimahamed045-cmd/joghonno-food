@@ -93,7 +93,7 @@ export default {async fetch(r,e){
    const id=Number(p.split("/")[4]),b=await r.json(),next=String(b.status||"");if(!Number.isInteger(id)||id<=0||!["Preparing","Ready"].includes(next))return J({ok:false,error:"স্ট্যাটাস সঠিক নয়।"},400);
    const order=await e.DB.prepare("SELECT id,order_status FROM orders WHERE id=?").bind(id).first();if(!order)return J({ok:false,error:"অর্ডার পাওয়া যায়নি।"},404);
    const valid=(order.order_status==="Confirmed"&&next==="Preparing")||(order.order_status==="Preparing"&&next==="Ready");if(!valid&&order.order_status!==next)return J({ok:false,error:"এই অর্ডারের বর্তমান ধাপ থেকে স্ট্যাটাস পরিবর্তন করা যাবে না।"},409);
-   if(order.order_status!==next){await e.DB.prepare("UPDATE orders SET order_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(next,id).run();await e.DB.prepare("INSERT INTO order_status_history(order_id,old_status,new_status,actor_type,actor_id) VALUES(?,?,?,?,?)").bind(id,order.order_status,next,"kitchen",staff.id).run();}
+   if(order.order_status!==next){if(next==="Delivered"){await e.DB.prepare("UPDATE orders SET order_status='Delivered',payment_status='Paid',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(id).run();}else{await e.DB.prepare("UPDATE orders SET order_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(next,id).run();}await e.DB.prepare("INSERT INTO order_status_history(order_id,old_status,new_status,actor_type,actor_id) VALUES(?,?,?,?,?)").bind(id,order.order_status,next,"kitchen",staff.id).run();}
    return J({ok:true,status:next,deliveryQueue:next==="Ready"});
   }
   if(p==="/api/delivery/orders"&&r.method==="GET"){
@@ -106,12 +106,12 @@ export default {async fetch(r,e){
    if(!Number.isInteger(id)||id<=0||!["Accepted","Picked Up","Out for Delivery","Delivered","Delivery Failed"].includes(next))return J({ok:false,error:"স্ট্যাটাস সঠিক নয়।"},400);
    const a=await e.DB.prepare("SELECT a.id,a.assignment_status,o.order_status FROM delivery_assignments a JOIN orders o ON o.id=a.order_id WHERE a.order_id=? AND a.delivery_user_id=? ORDER BY a.id DESC LIMIT 1").bind(id,staff.id).first();
    if(!a||a.assignment_status!=="active")return J({ok:false,error:"এই অর্ডারটি আপনার সক্রিয় অ্যাসাইনমেন্ট নয়।"},403);
-   const expected={"Assigned":"Accepted","Accepted":"Picked Up","Picked Up":"Out for Delivery","Out for Delivery":"Delivered"};
+   const expected={"Assigned":"Out for Delivery","Accepted":"Picked Up","Picked Up":"Out for Delivery","Out for Delivery":"Delivered"};
    if(next==="Delivery Failed"){if(!["Assigned","Accepted","Picked Up","Out for Delivery"].includes(a.order_status)||!reason)return J({ok:false,error:"ডেলিভারি ব্যর্থতার কারণ লিখুন।"},400);}
    else if(expected[a.order_status]!==next&&a.order_status!==next)return J({ok:false,error:"স্ট্যাটাসের ক্রম সঠিক নয়।"},409);
    const col={"Accepted":"accepted_at","Picked Up":"picked_up_at","Out for Delivery":"out_for_delivery_at","Delivered":"delivered_at"}[next];
    if(next==="Delivery Failed"){await e.DB.prepare("UPDATE delivery_assignments SET assignment_status='failed',failed_reason=? WHERE id=?").bind(reason,a.id).run();}
-   else if(col){await e.DB.prepare("UPDATE delivery_assignments SET "+col+"=COALESCE("+col+",CURRENT_TIMESTAMP),assignment_status=? WHERE id=?").bind(next==="Delivered"?"completed":"active",a.id).run();}
+   else if(col){if(next==="Out for Delivery"){await e.DB.prepare("UPDATE delivery_assignments SET picked_up_at=COALESCE(picked_up_at,CURRENT_TIMESTAMP),out_for_delivery_at=COALESCE(out_for_delivery_at,CURRENT_TIMESTAMP),assignment_status='active' WHERE id=?").bind(a.id).run();}else{await e.DB.prepare("UPDATE delivery_assignments SET "+col+"=COALESCE("+col+",CURRENT_TIMESTAMP),assignment_status=? WHERE id=?").bind(next==="Delivered"?"completed":"active",a.id).run();}}
    await e.DB.prepare("UPDATE orders SET order_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(next,id).run();
    await e.DB.prepare("INSERT INTO order_status_history(order_id,old_status,new_status,actor_type,actor_id,note) VALUES(?,?,?,?,?,?)").bind(id,a.order_status,next,"delivery",staff.id,reason).run();
    return J({ok:true,status:next});
