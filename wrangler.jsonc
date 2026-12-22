@@ -39,5 +39,14 @@
         }
       ]
     }
+  },
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "joghonno-food-kitchen-delivery-preview",
+        "database_id": "89db2110-ad02-45a5-82c4-73fe4e8e7e40"
+      }
+    ]
   }
 }
