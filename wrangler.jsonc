@@ -28,6 +28,16 @@
           "database_id": "65ab5daa-c852-49f0-9931-1c1d7a91416f"
         }
       ]
+    },
+    "preview": {
+      "name": "joghonno-food-kd-preview",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "joghonno-food-kitchen-delivery-preview",
+          "database_id": "89db2110-ad02-45a5-82c4-73fe4e8e7e40"
+        }
+      ]
     }
   }
 }
