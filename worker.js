@@ -112,7 +112,7 @@ export default {async fetch(r,e){
    const col={"Accepted":"accepted_at","Picked Up":"picked_up_at","Out for Delivery":"out_for_delivery_at","Delivered":"delivered_at"}[next];
    if(next==="Delivery Failed"){await e.DB.prepare("UPDATE delivery_assignments SET assignment_status='failed',failed_reason=? WHERE id=?").bind(reason,a.id).run();}
    else if(col){if(next==="Out for Delivery"){await e.DB.prepare("UPDATE delivery_assignments SET picked_up_at=COALESCE(picked_up_at,CURRENT_TIMESTAMP),out_for_delivery_at=COALESCE(out_for_delivery_at,CURRENT_TIMESTAMP),assignment_status='active' WHERE id=?").bind(a.id).run();}else{await e.DB.prepare("UPDATE delivery_assignments SET "+col+"=COALESCE("+col+",CURRENT_TIMESTAMP),assignment_status=? WHERE id=?").bind(next==="Delivered"?"completed":"active",a.id).run();}}
-   await e.DB.prepare("UPDATE orders SET order_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(next,id).run();
+   if(next==="Delivered"){await e.DB.prepare("UPDATE orders SET order_status='Delivered',payment_status='Paid',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(id).run();}else{await e.DB.prepare("UPDATE orders SET order_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(next,id).run();}
    await e.DB.prepare("INSERT INTO order_status_history(order_id,old_status,new_status,actor_type,actor_id,note) VALUES(?,?,?,?,?,?)").bind(id,a.order_status,next,"delivery",staff.id,reason).run();
    return J({ok:true,status:next});
   }
