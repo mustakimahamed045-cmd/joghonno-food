@@ -34,8 +34,8 @@ export default {async fetch(r,e){
  const u=new URL(r.url),p=u.pathname;
  try{
 
- if(p==="/kitchen"){return e.ASSETS?await e.ASSETS.fetch(new Request(new URL("/kitchen.html",r.url))):new Response("Not found",{status:404});}
- if(p==="/delivery"){return e.ASSETS?await e.ASSETS.fetch(new Request(new URL("/delivery.html",r.url))):new Response("Not found",{status:404});}
+ if(p==="/kitchen"){if(e.ASSETS){const a=await e.ASSETS.fetch(new Request(new URL("/kitchen.html",r.url)));if(a.status!==404)return a;}return await serveAsset("/kitchen.html",e);}
+ if(p==="/delivery"){if(e.ASSETS){const a=await e.ASSETS.fetch(new Request(new URL("/delivery.html",r.url)));if(a.status!==404)return a;}return await serveAsset("/delivery.html",e);}
 
  if(p==="/admin"){const dbAdmin=await serveAsset("/admin.html",e);if(dbAdmin.status!==404)return dbAdmin;if(e.ASSETS){const a=await e.ASSETS.fetch(new Request(new URL("/admin.html",r.url)));if(a.status!==404)return a;}return dbAdmin;}
  if(p==="/"){if(e.ASSETS){const asset=await e.ASSETS.fetch(new Request(new URL("/index.html",r.url)));if(asset.status!==404)return asset;}return await serveAsset("/index.html",e);}
