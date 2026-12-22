@@ -1,4 +1,4 @@
-const H={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"GET,POST,OPTIONS"};
+const H={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"GET,POST,PATCH,OPTIONS"};
 const COOKIE="jf_admin_session";
 const J=(x,s=200,extra={})=>new Response(JSON.stringify(x),{status:s,headers:{...H,...extra,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const getCookie=(r,n)=>{const v=(r.headers.get("Cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith(n+"="));return v?v.slice(n.length+1):""};
@@ -65,7 +65,7 @@ export default {async fetch(r,e){
   if(!staff)return J({ok:false,error:"লগইন প্রয়োজন অথবা এই পেজে আপনার অনুমতি নেই।"},401);
   if(p==="/api/kitchen/me"||p==="/api/delivery/me")return J({ok:true,user:{id:staff.id,username:staff.username,displayName:staff.display_name,role:staff.role}});
   if(p==="/api/kitchen/orders"&&r.method==="GET"){
-   const orders=await e.DB.prepare("SELECT o.*,d.name area_name FROM orders o LEFT JOIN delivery_areas d ON d.id=o.area_id WHERE o.order_status IN ('Confirmed','Preparing') ORDER BY CASE o.order_status WHEN 'Confirmed' THEN 0 ELSE 1 END,o.created_at ASC").all();
+   const orders=await e.DB.prepare("SELECT o.id,o.order_code,o.customer_name,o.mobile,o.address,o.area_id,o.note,o.order_status,o.created_at,o.updated_at,o.subtotal,o.delivery_charge,o.total,d.name area_name FROM orders o LEFT JOIN delivery_areas d ON d.id=o.area_id WHERE o.order_status IN ('Confirmed','Preparing') ORDER BY CASE o.order_status WHEN 'Confirmed' THEN 0 ELSE 1 END,o.created_at ASC").all();
    const ids=orders.results.map(x=>x.id);let items=[];if(ids.length){const marks=ids.map(()=>"?").join(",");const q=await e.DB.prepare("SELECT order_id,food_name,quantity,unit_price,line_total FROM order_items WHERE order_id IN ("+marks+") ORDER BY id").bind(...ids).all();items=q.results;}
    return J({ok:true,orders:orders.results,items});
   }
@@ -77,7 +77,7 @@ export default {async fetch(r,e){
    return J({ok:true,status:next,deliveryQueue:next==="Ready"});
   }
   if(p==="/api/delivery/orders"&&r.method==="GET"){
-   const orders=await e.DB.prepare("SELECT o.*,d.name area_name,a.id assignment_id,a.assignment_status,a.assigned_at,a.accepted_at,a.picked_up_at,a.out_for_delivery_at,a.delivered_at,a.failed_reason FROM delivery_assignments a JOIN orders o ON o.id=a.order_id LEFT JOIN delivery_areas d ON d.id=o.area_id WHERE a.delivery_user_id=? AND a.assignment_status IN ('active','completed','failed') ORDER BY CASE a.assignment_status WHEN 'active' THEN 0 ELSE 1 END,a.assigned_at DESC LIMIT 100").bind(staff.id).all();
+   const orders=await e.DB.prepare("SELECT o.id,o.order_code,o.customer_name,o.mobile,o.address,o.area_id,o.note,o.order_status,o.created_at,o.updated_at,o.subtotal,o.delivery_charge,o.total,o.payment_method,o.payment_status,d.name area_name,a.id assignment_id,a.assignment_status,a.assigned_at,a.accepted_at,a.picked_up_at,a.out_for_delivery_at,a.delivered_at,a.failed_reason FROM delivery_assignments a JOIN orders o ON o.id=a.order_id LEFT JOIN delivery_areas d ON d.id=o.area_id WHERE a.delivery_user_id=? AND a.assignment_status IN ('active','completed','failed') ORDER BY CASE a.assignment_status WHEN 'active' THEN 0 ELSE 1 END,a.assigned_at DESC LIMIT 100").bind(staff.id).all();
    const ids=orders.results.map(x=>x.id);let items=[];if(ids.length){const marks=ids.map(()=>"?").join(",");items=(await e.DB.prepare("SELECT order_id,food_name,quantity,unit_price,line_total FROM order_items WHERE order_id IN ("+marks+") ORDER BY id").bind(...ids).all()).results;}
    return J({ok:true,orders:orders.results,items});
   }
