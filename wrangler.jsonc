@@ -8,7 +8,8 @@
     "binding": "ASSETS",
     "run_worker_first": [
       "/api/*",
-      "/admin"
+      "/admin",
+      "/moderator"
     ]
   },
   "d1_databases": [
