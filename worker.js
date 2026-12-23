@@ -37,6 +37,7 @@ export default {async fetch(r,e){
  const u=new URL(r.url),p=u.pathname;
  try{
 
+ if(p==="/moderator"){if(e.ASSETS){const a=await e.ASSETS.fetch(new Request(new URL("/moderator.html",r.url)));if(a.status!==404)return a;}return await serveAsset("/moderator.html",e);}
  if(p==="/kitchen"){if(e.ASSETS){const a=await e.ASSETS.fetch(new Request(new URL("/kitchen.html",r.url)));if(a.status!==404)return a;}return await serveAsset("/kitchen.html",e);}
  if(p==="/delivery"){if(e.ASSETS){const a=await e.ASSETS.fetch(new Request(new URL("/delivery.html",r.url)));if(a.status!==404)return a;}return await serveAsset("/delivery.html",e);}
 
