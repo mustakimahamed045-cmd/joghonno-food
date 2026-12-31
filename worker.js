@@ -185,7 +185,7 @@ export default {async fetch(r,e){
   await ensureSmsSchema(e);const token=r.headers.get("X-Device-Token")||"";if(!token)return J({ok:false,error:"Device token required"},401);
   const device=await e.DB.prepare("SELECT id FROM sms_devices WHERE token_hash=? AND active=1").bind(await S(token)).first();if(!device)return J({ok:false,error:"Invalid device token"},401);
   await e.DB.prepare("UPDATE sms_devices SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?").bind(device.id).run();
-  await e.DB.prepare("UPDATE sms_queue SET status='queued',locked_at=NULL WHERE status='sending' AND locked_at<datetime('now','-15 minutes')").run();const rows=await e.DB.prepare("SELECT id,phone,message,kind FROM sms_queue WHERE status='queued' AND available_at<=CURRENT_TIMESTAMP ORDER BY id LIMIT 5").all();
+  await e.DB.prepare("UPDATE sms_queue SET status='queued',locked_at=NULL WHERE status='sending' AND locked_at<datetime('now','-15 minutes')").run();await e.DB.prepare("UPDATE sms_queue SET status='cancelled',error='Marketing opt-out' WHERE kind='marketing' AND status='queued' AND NOT EXISTS (SELECT 1 FROM sms_customer_preferences p WHERE p.mobile=sms_queue.phone AND p.marketing_opt_in=1)").run();const rows=await e.DB.prepare("SELECT id,phone,message,kind FROM sms_queue WHERE status='queued' AND available_at<=CURRENT_TIMESTAMP ORDER BY id LIMIT 5").all();
   const jobs=[];for(const x of rows.results){const lock=await e.DB.prepare("UPDATE sms_queue SET status='sending',locked_at=CURRENT_TIMESTAMP,attempts=attempts+1 WHERE id=? AND status='queued'").bind(x.id).run();if(lock.meta?.changes)jobs.push(x);}
   return J({ok:true,jobs});
  }
