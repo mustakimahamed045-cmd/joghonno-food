@@ -12,6 +12,7 @@ import android.telephony.SmsManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
+import androidx.work.WorkManager
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -22,6 +23,7 @@ class SmsGatewayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        WorkManager.getInstance(this).cancelUniqueWork("joghonnno-sms-poll")
         createChannel()
         startForeground(NOTIFICATION_ID, notification("Connecting to Joghonnno Food server…"))
     }
@@ -35,7 +37,7 @@ class SmsGatewayService : Service() {
     }
 
     private suspend fun pollingLoop() {
-        while (isActive) {
+        while (currentCoroutineContext().isActive) {
             try {
                 val prefs = getSharedPreferences("gateway", MODE_PRIVATE)
                 val base = prefs.getString("endpoint", "")?.trimEnd('/') ?: ""
