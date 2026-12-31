@@ -1,30 +1,50 @@
-# Joghonnno Food SMS Gateway — Compatibility Test
+# Joghonnno Food SMS Automation
 
-This is an isolated Android compatibility test project. It is not connected to the live Joghonnno Food website, Cloudflare Worker, or customer database.
+This branch contains an isolated SMS automation implementation. It is not deployed to the live website.
 
-## Purpose
-- Confirm that the device has telephony hardware.
-- Check whether Android grants `SEND_SMS`.
-- Manually send one test SMS using the device's default SMS subscription.
+## Components
 
-## Requirements
-- Android 12 (API 31) or newer.
-- A working SIM and SMS balance.
-- Android Studio / JDK 17.
-- The APK installer/device policy must allowlist the hard-restricted `SEND_SMS` permission. A runtime permission prompt alone cannot guarantee this.
+- Android app: SIM selection, WorkManager queue polling, multipart SMS send and send-result acknowledgement.
+- Cloudflare Worker changes: authenticated admin APIs, one-time device token registration, SMS templates, order-event queue, campaign queue and history.
+- Admin page: `/sms-admin` (available only after the Worker changes and static asset are deployed).
 
-## Build
-Open this folder in Android Studio and build the debug APK, or run:
+## Important deployment boundary
 
-```bash
-gradle :app:assembleDebug
-```
+Do not deploy this branch to the production Worker until the preview build and end-to-end tests pass. The existing production Worker and D1 database have not been changed by these commits. The new tables are created lazily by `ensureSmsSchema` when the new code is deployed and its SMS endpoints are called.
 
-Output:
-`app/build/outputs/apk/debug/app-debug.apk`
+Before production:
+1. Deploy the branch to an isolated preview Worker with an isolated preview D1 database.
+2. Test a new web order, moderator/admin manual order, Confirmed, Preparing, Ready, Out for Delivery and Delivered transitions.
+3. Test SIM 1 and SIM 2, send callbacks, retry, stale queue recovery, duplicate prevention and campaign recipient selection.
+4. Confirm the exact production D1 binding. Do not rely on the current Wrangler preview/production binding names without verifying their IDs.
+5. Back up the production D1 database and deploy only after explicit approval.
 
-## Important
-The app intentionally does not run a background service, poll Cloudflare, store API credentials, import contacts, or send bulk messages. Those features will be added only after the device permission and SIM test succeeds.
+## Admin setup after preview deployment
 
-## CI build
-A GitHub Actions workflow at `.github/workflows/sms-gateway-android-build.yml` builds the debug APK on pushes to the `sms-gateway-prototype` branch and stores it as a 14-day artifact.
+1. Sign in to the existing Admin Panel.
+2. Open `/sms-admin`.
+3. In Android Gateway, generate a device token and copy it once.
+4. Install the APK, enter the HTTPS API URL, token, choose SIM 1 or SIM 2, grant SMS permission, save and start automation.
+5. Edit order templates in Templates.
+6. Record explicit marketing consent in Customers & Consent before including a number in an offer campaign.
+7. Create a campaign in Offer Campaign. It queues SMS for opted-in numbers only.
+
+## Template variables
+
+- `{customer_name}`
+- `{order_id}`
+- `{total_amount}`
+- `{delivery_charge}`
+- `{website}`
+
+## Android limitations
+
+- WorkManager periodic work has a 15-minute minimum interval and Android may defer it further due to Doze, battery optimization, connectivity or vendor restrictions. A one-time poll is scheduled when the user starts automation.
+- The phone must remain powered on, have mobile service and internet, and retain the SMS permission.
+- Android may hard-restrict `SEND_SMS` for sideloaded apps; a normal runtime permission dialog may not be sufficient on every device.
+- SMS send callback confirms Android/carrier submission status, not guaranteed handset delivery/read receipt.
+- The current implementation uses a single selected SIM subscription ID.
+
+## Marketing safety
+
+Promotional messages are queued only for numbers explicitly marked as opted in. Existing order history is not treated as marketing consent. Provide an opt-out path and remove opted-out numbers before campaigns.
