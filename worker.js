@@ -53,6 +53,7 @@ const ensureSmsSchema=async e=>{
  ["order_cancelled","Cancelled","Joghonnno Food: আপনার অর্ডার {order_id} বাতিল করা হয়েছে। প্রয়োজনে যোগাযোগ করুন।"]
  ];
  for(const x of defaults)await e.DB.prepare("INSERT OR IGNORE INTO sms_templates(event_key,label,body) VALUES(?,?,?)").bind(...x).run();
+ await e.DB.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('sms_gateway_enabled','0')").run();
  smsSchemaReady=true;
 };
 const renderSms=(body,o)=>String(body).replace(/\{customer_name\}/g,o.customer_name||"Customer").replace(/\{order_id\}/g,o.order_code||"").replace(/\{total_amount\}/g,String(o.total??"")).replace(/\{delivery_charge\}/g,String(o.delivery_charge??"")).replace(/\{website\}/g,"joghonnofood.com");
@@ -185,6 +186,7 @@ export default {async fetch(r,e){
   await ensureSmsSchema(e);const token=r.headers.get("X-Device-Token")||"";if(!token)return J({ok:false,error:"Device token required"},401);
   const device=await e.DB.prepare("SELECT id FROM sms_devices WHERE token_hash=? AND active=1").bind(await S(token)).first();if(!device)return J({ok:false,error:"Invalid device token"},401);
   await e.DB.prepare("UPDATE sms_devices SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?").bind(device.id).run();
+  const smsSwitch=await e.DB.prepare("SELECT value FROM settings WHERE key='sms_gateway_enabled'").first();if(smsSwitch?.value!=="1")return J({ok:true,jobs:[],disabled:true});
   await e.DB.prepare("UPDATE sms_queue SET status='queued',locked_at=NULL WHERE status='sending' AND locked_at<datetime('now','-15 minutes')").run();await e.DB.prepare("UPDATE sms_queue SET status='cancelled',error='Marketing opt-out' WHERE kind='marketing' AND status='queued' AND NOT EXISTS (SELECT 1 FROM sms_customer_preferences p WHERE p.mobile=sms_queue.phone AND p.marketing_opt_in=1)").run();const rows=await e.DB.prepare("SELECT id,phone,message,kind FROM sms_queue WHERE status='queued' AND available_at<=CURRENT_TIMESTAMP ORDER BY id LIMIT 5").all();
   const jobs=[];for(const x of rows.results){const lock=await e.DB.prepare("UPDATE sms_queue SET status='sending',locked_at=CURRENT_TIMESTAMP,attempts=attempts+1 WHERE id=? AND status='queued'").bind(x.id).run();if(lock.meta?.changes)jobs.push(x);}
   return J({ok:true,jobs});
@@ -207,9 +209,10 @@ export default {async fetch(r,e){
  await ensureModeratorSchema(e);
 
  if(p==="/api/admin/sms/overview"&&r.method==="GET"){
-  await ensureSmsSchema(e);const [q,c,d,pref]=await Promise.all([e.DB.prepare("SELECT status,COUNT(*) count FROM sms_queue GROUP BY status").all(),e.DB.prepare("SELECT COUNT(*) total FROM (SELECT mobile FROM orders WHERE mobile<>'' GROUP BY mobile)").first(),e.DB.prepare("SELECT id,device_name,last_seen_at,active FROM sms_devices ORDER BY id DESC").all(),e.DB.prepare("SELECT COUNT(*) total FROM sms_customer_preferences WHERE marketing_opt_in=1").first()]);
-  return J({ok:true,queue:q.results,uniqueCustomers:c.total,marketingOptIn:pref.total,devices:d.results});
+  await ensureSmsSchema(e);const [q,c,d,pref,sw]=await Promise.all([e.DB.prepare("SELECT status,COUNT(*) count FROM sms_queue GROUP BY status").all(),e.DB.prepare("SELECT COUNT(*) total FROM (SELECT mobile FROM orders WHERE mobile<>'' GROUP BY mobile)").first(),e.DB.prepare("SELECT id,device_name,last_seen_at,active FROM sms_devices ORDER BY id DESC").all(),e.DB.prepare("SELECT COUNT(*) total FROM sms_customer_preferences WHERE marketing_opt_in=1").first(),e.DB.prepare("SELECT value FROM settings WHERE key='sms_gateway_enabled'").first()]);
+  return J({ok:true,enabled:sw?.value==="1",queue:q.results,uniqueCustomers:c.total,marketingOptIn:pref.total,devices:d.results});
  }
+ if(p==="/api/admin/sms/control"&&r.method==="POST"){await ensureSmsSchema(e);const b=await r.json();await e.DB.prepare("INSERT INTO settings(key,value) VALUES('sms_gateway_enabled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(b.enabled?'1':'0').run();return J({ok:true,enabled:!!b.enabled});}
  if(p==="/api/admin/sms/templates"&&r.method==="GET"){await ensureSmsSchema(e);const x=await e.DB.prepare("SELECT event_key,label,body,enabled,updated_at FROM sms_templates ORDER BY event_key").all();return J({ok:true,templates:x.results});}
  if(p==="/api/admin/sms/templates"&&r.method==="POST"){await ensureSmsSchema(e);const b=await r.json(),key=String(b.eventKey||""),label=String(b.label||"").trim(),body=String(b.body||"");if(!/^[a-z_]{3,50}$/.test(key)||!label||!body||body.length>1200)return J({ok:false,error:"Template details invalid"},400);await e.DB.prepare("INSERT INTO sms_templates(event_key,label,body,enabled,updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(event_key) DO UPDATE SET label=excluded.label,body=excluded.body,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP").bind(key,label,body,b.enabled===false?0:1).run();return J({ok:true});}
  if(p==="/api/admin/sms/device/register"&&r.method==="POST"){await ensureSmsSchema(e);const b=await r.json(),name=String(b.deviceName||"Joghonnno SMS Gateway").trim();const token=crypto.randomUUID()+crypto.randomUUID();await e.DB.prepare("INSERT INTO sms_devices(device_name,token_hash) VALUES(?,?)").bind(name,await S(token)).run();return J({ok:true,deviceToken:token});}
