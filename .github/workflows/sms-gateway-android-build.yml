@@ -26,6 +26,16 @@ jobs:
           gradle-version: "8.10.2"
       - name: Validate Cloudflare Worker JavaScript syntax
         run: cp ../worker.js /tmp/sms-worker.mjs && node --check /tmp/sms-worker.mjs
+      - name: Smoke-test isolated SMS preview API authentication
+        run: |
+          set -eu
+          BASE="https://joghonnno-sms-gateway-preview.joghonnofood.workers.dev"
+          poll_code=$(curl -sS -o /tmp/sms-poll.json -w "%{http_code}" -X POST "$BASE/api/sms/device/poll" -H "Content-Type: application/json" --data '{}')
+          test "$poll_code" = "401" || { echo "Expected unauthenticated device poll to return 401; got $poll_code"; cat /tmp/sms-poll.json; exit 1; }
+          admin_code=$(curl -sS -o /tmp/sms-admin.json -w "%{http_code}" "$BASE/api/admin/sms/overview")
+          test "$admin_code" = "401" || { echo "Expected unauthenticated admin overview to return 401; got $admin_code"; cat /tmp/sms-admin.json; exit 1; }
+          register_code=$(curl -sS -o /tmp/sms-register.json -w "%{http_code}" -X POST "$BASE/api/admin/sms/device/register" -H "Content-Type: application/json" --data '{"deviceName":"smoke-test"}')
+          test "$register_code" = "401" || { echo "Expected unauthenticated device registration to return 401; got $register_code"; cat /tmp/sms-register.json; exit 1; }
       - name: Build debug APK
         run: gradle :app:assembleDebug
       - uses: actions/upload-artifact@v4
