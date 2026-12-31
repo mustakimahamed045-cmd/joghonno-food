@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
             text = "Keep this phone powered on, connected to mobile network and internet. WorkManager checks the queue periodically (normally every 15 minutes); it is not instant push. Android or carrier restrictions may block SMS permission or sending. Use a dedicated SIM and test before live use."
             textSize = 13f; setPadding(0,16,0,0)
         }
-        listOf(heading,status,endpoint,token,TextView(this).apply{text="Sending SIM";textSize=14f},simSpinner,refresh,save,start,stop,testPermission,note).forEach(root::addView)
+        listOf(heading,status,endpoint,token,TextView(this).apply{text="Sending SIM";textSize=14f},simSpinner,refresh,save,start,stop,testPermission,note).forEach { root.addView(it) }
         setContentView(ScrollView(this).apply { addView(root) })
         requestPhonePermission()
         refreshStatus()
