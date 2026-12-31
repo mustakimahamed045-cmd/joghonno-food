@@ -5,6 +5,10 @@ on:
     branches:
       - sms-gateway-prototype
 
+concurrency:
+  group: sms-gateway-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
