@@ -29,11 +29,11 @@ class MainActivity : ComponentActivity() {
         val heading = TextView(this).apply { text = "Joghonnno Food\nSMS Automation Gateway"; textSize = 23f; setPadding(0,0,0,16) }
         status = TextView(this).apply { textSize = 14f; setPadding(0,8,0,12) }
         endpoint = EditText(this).apply { hint = "Cloudflare API URL"; setSingleLine(); setText(prefs.getString("endpoint","https://joghonnofood.com") ?: "https://joghonnofood.com") }
-        token = EditText(this).apply { hint = "Device token"; setSingleLine(); setText(prefs.getString("token","") ?: "") }
+        token = EditText(this).apply { hint = "Device token"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine(); setText(prefs.getString("token","") ?: "") }
         simSpinner = Spinner(this)
         val refresh = Button(this).apply { text = "Refresh SIM cards"; setOnClickListener { requestPhonePermission() } }
         val save = Button(this).apply { text = "Save connection settings"; setOnClickListener { saveSettings() } }
-        val start = Button(this).apply { text = "Start automatic SMS"; setOnClickListener { saveSettings(); startAutomation() } }
+        val start = Button(this).apply { text = "Start automatic SMS"; setOnClickListener { if (saveSettings()) startAutomation() } }
         val stop = Button(this).apply { text = "Stop automatic SMS"; setOnClickListener { WorkManager.getInstance(this@MainActivity).cancelUniqueWork("joghonnno-sms-poll"); status.text = "Automatic polling stopped." } }
         val testPermission = Button(this).apply { text = "Grant SMS permission"; setOnClickListener { smsPermission.launch(Manifest.permission.SEND_SMS) } }
         val note = TextView(this).apply {
@@ -65,17 +65,17 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) { status.text = "SIM detection error: ${e.message}" }
     }
 
-    private fun saveSettings() {
+    private fun saveSettings(): Boolean {
         val url = endpoint.text.toString().trim().trimEnd('/')
         val deviceToken = token.text.toString().trim()
         if (!url.startsWith("https://") || deviceToken.isBlank()) {
-            Toast.makeText(this, "HTTPS URL and device token are required", Toast.LENGTH_LONG).show(); return
+            Toast.makeText(this, "HTTPS URL and device token are required", Toast.LENGTH_LONG).show(); return false
         }
         val i = simSpinner.selectedItemPosition
-        if (i !in subscriptions.indices) { Toast.makeText(this, "Select an active SIM", Toast.LENGTH_LONG).show(); return }
+        if (i !in subscriptions.indices) { Toast.makeText(this, "Select an active SIM", Toast.LENGTH_LONG).show(); return false }
         prefs.edit().putString("endpoint", url).putString("token", deviceToken)
             .putInt("subId", subscriptions[i].subscriptionId).apply()
-        Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show(); return true
     }
 
     private fun startAutomation() {
