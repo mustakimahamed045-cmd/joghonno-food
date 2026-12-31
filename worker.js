@@ -33,7 +33,9 @@ const clearModeratorCookie=()=>"jf_moderator_session=; Max-Age=0; Path=/; HttpOn
 const ensureModeratorSchema=async e=>{await e.DB.prepare("CREATE TABLE IF NOT EXISTS moderator_users (id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL UNIQUE,display_name TEXT NOT NULL,password_hash TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();await e.DB.prepare("CREATE TABLE IF NOT EXISTS moderator_sessions (token_hash TEXT PRIMARY KEY,moderator_id INTEGER NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,FOREIGN KEY(moderator_id) REFERENCES moderator_users(id) ON DELETE CASCADE)").run();};
 const ensurePizzaSizes=async e=>e.DB.prepare("CREATE TABLE IF NOT EXISTS food_sizes (id INTEGER PRIMARY KEY AUTOINCREMENT, food_id INTEGER NOT NULL, size_name TEXT NOT NULL, price REAL NOT NULL, active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0)").run();
 
+let smsSchemaReady=false;
 const ensureSmsSchema=async e=>{
+ if(smsSchemaReady)return;
  await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_templates (event_key TEXT PRIMARY KEY,label TEXT NOT NULL,body TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_devices (id INTEGER PRIMARY KEY AUTOINCREMENT,device_name TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,active INTEGER NOT NULL DEFAULT 1,last_seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_queue (id INTEGER PRIMARY KEY AUTOINCREMENT,order_id INTEGER,phone TEXT NOT NULL,message TEXT NOT NULL,kind TEXT NOT NULL,event_key TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'queued',attempts INTEGER NOT NULL DEFAULT 0,available_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,locked_at TEXT,sent_at TEXT,error TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,FOREIGN KEY(order_id) REFERENCES orders(id))").run();
@@ -51,6 +53,7 @@ const ensureSmsSchema=async e=>{
  ["order_cancelled","Cancelled","Joghonnno Food: আপনার অর্ডার {order_id} বাতিল করা হয়েছে। প্রয়োজনে যোগাযোগ করুন।"]
  ];
  for(const x of defaults)await e.DB.prepare("INSERT OR IGNORE INTO sms_templates(event_key,label,body) VALUES(?,?,?)").bind(...x).run();
+ smsSchemaReady=true;
 };
 const renderSms=(body,o)=>String(body).replace(/\{customer_name\}/g,o.customer_name||"Customer").replace(/\{order_id\}/g,o.order_code||"").replace(/\{total_amount\}/g,String(o.total??"")).replace(/\{delivery_charge\}/g,String(o.delivery_charge??"")).replace(/\{website\}/g,"joghonnofood.com");
 const enqueueOrderSms=async(e,orderId,eventKey)=>{
