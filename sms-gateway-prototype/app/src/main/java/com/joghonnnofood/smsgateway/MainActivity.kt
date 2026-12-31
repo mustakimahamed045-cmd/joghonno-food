@@ -3,192 +3,97 @@ package com.joghonnnofood.smsgateway
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.telephony.SmsManager
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
-import android.widget.ArrayAdapter
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.Spinner
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.work.*
+import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
     private lateinit var status: TextView
-    private lateinit var numberInput: EditText
-    private lateinit var messageInput: EditText
+    private lateinit var endpoint: EditText
+    private lateinit var token: EditText
     private lateinit var simSpinner: Spinner
-    private lateinit var simHint: TextView
     private val subscriptions = mutableListOf<SubscriptionInfo>()
+    private val prefs by lazy { getSharedPreferences("gateway", MODE_PRIVATE) }
 
-    private val permissionRequest = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        refreshStatus()
-        Toast.makeText(this, if (granted) "SMS permission granted" else "SMS permission not granted", Toast.LENGTH_LONG).show()
-    }
-
-    private val phoneStateRequest = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) loadSimCards()
-        else {
-            subscriptions.clear()
-            simHint.text = "SIM list permission not granted. Allow Phone permission to choose SIM 1 or SIM 2."
-            updateSimSpinner()
-        }
-    }
+    private val smsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refreshStatus() }
+    private val phonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) loadSims() else refreshStatus() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(36, 40, 36, 36)
-        }
-
-        val heading = TextView(this).apply {
-            text = "Joghonnno Food — SMS Gateway Test"
-            textSize = 21f
-        }
-        status = TextView(this).apply { textSize = 15f; setPadding(0, 24, 0, 18) }
-        simHint = TextView(this).apply {
-            text = "Choose the SIM card that should send the SMS."
-            textSize = 14f
-            setPadding(0, 8, 0, 8)
-        }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 34, 32, 28) }
+        val heading = TextView(this).apply { text = "Joghonnno Food\nSMS Automation Gateway"; textSize = 23f; setPadding(0,0,0,16) }
+        status = TextView(this).apply { textSize = 14f; setPadding(0,8,0,12) }
+        endpoint = EditText(this).apply { hint = "Cloudflare API URL"; setSingleLine(); setText(prefs.getString("endpoint","https://joghonnofood.com") ?: "https://joghonnofood.com") }
+        token = EditText(this).apply { hint = "Device token"; setSingleLine(); setText(prefs.getString("token","") ?: "") }
         simSpinner = Spinner(this)
-        val refreshSimButton = Button(this).apply {
-            text = "Refresh / Detect SIM Cards"
-            setOnClickListener { requestSimAccessAndLoad() }
-        }
-        numberInput = EditText(this).apply {
-            hint = "Test recipient number (e.g. 01XXXXXXXXX)"
-            inputType = android.text.InputType.TYPE_CLASS_PHONE
-        }
-        messageInput = EditText(this).apply {
-            hint = "Test message"
-            setText("Joghonnno Food SMS Gateway test.")
-            minLines = 3
-            gravity = android.view.Gravity.TOP
-        }
-        val permissionButton = Button(this).apply {
-            text = "Request SMS Permission"
-            setOnClickListener { permissionRequest.launch(Manifest.permission.SEND_SMS) }
-        }
-        val sendButton = Button(this).apply {
-            text = "Send One Test SMS"
-            setOnClickListener { sendTestSms() }
-        }
+        val refresh = Button(this).apply { text = "Refresh SIM cards"; setOnClickListener { requestPhonePermission() } }
+        val save = Button(this).apply { text = "Save connection settings"; setOnClickListener { saveSettings() } }
+        val start = Button(this).apply { text = "Start automatic SMS"; setOnClickListener { saveSettings(); startAutomation() } }
+        val stop = Button(this).apply { text = "Stop automatic SMS"; setOnClickListener { WorkManager.getInstance(this@MainActivity).cancelUniqueWork("joghonnno-sms-poll"); status.text = "Automatic polling stopped." } }
+        val testPermission = Button(this).apply { text = "Grant SMS permission"; setOnClickListener { smsPermission.launch(Manifest.permission.SEND_SMS) } }
         val note = TextView(this).apply {
-            text = "Test build only. No background sending or Cloudflare connection is enabled yet. Select a SIM before sending. Android may restrict SMS and SIM-information permissions."
-            textSize = 13f
-            setPadding(0, 24, 0, 0)
+            text = "Keep this phone powered on, connected to mobile network and internet. WorkManager checks the queue periodically (normally every 15 minutes); it is not instant push. Android or carrier restrictions may block SMS permission or sending. Use a dedicated SIM and test before live use."
+            textSize = 13f; setPadding(0,16,0,0)
         }
-
-        root.addView(heading)
-        root.addView(status)
-        root.addView(simHint)
-        root.addView(simSpinner)
-        root.addView(refreshSimButton)
-        root.addView(numberInput)
-        root.addView(messageInput)
-        root.addView(permissionButton)
-        root.addView(sendButton)
-        root.addView(note)
-        setContentView(root)
+        listOf(heading,status,endpoint,token,TextView(this).apply{text="Sending SIM";textSize=14f},simSpinner,refresh,save,start,stop,testPermission,note).forEach(root::addView)
+        setContentView(ScrollView(this).apply { addView(root) })
+        requestPhonePermission()
         refreshStatus()
-        requestSimAccessAndLoad()
     }
 
-    private fun requestSimAccessAndLoad() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
-            loadSimCards()
-        } else {
-            phoneStateRequest.launch(Manifest.permission.READ_PHONE_STATE)
-        }
+    private fun requestPhonePermission() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) loadSims()
+        else phonePermission.launch(Manifest.permission.READ_PHONE_STATE)
     }
 
     @Suppress("MissingPermission")
-    private fun loadSimCards() {
+    private fun loadSims() {
         try {
             val manager = getSystemService(TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager
-            val active = manager.activeSubscriptionInfoList ?: emptyList()
             subscriptions.clear()
-            subscriptions.addAll(active.sortedBy { it.simSlotIndex })
-            updateSimSpinner()
-            simHint.text = if (subscriptions.isEmpty()) {
-                "No active SIM detected. Check that a SIM is enabled, then tap Refresh."
-            } else {
-                "Select the SIM card to send from. The selected SIM will be used for this test."
-            }
-        } catch (error: Exception) {
-            simHint.text = "Could not read SIM cards: ${error.message}"
-            subscriptions.clear()
-            updateSimSpinner()
-        }
+            subscriptions.addAll((manager.activeSubscriptionInfoList ?: emptyList()).sortedBy { it.simSlotIndex })
+            val labels = subscriptions.map { "SIM ${it.simSlotIndex + 1} — ${it.carrierName}" }.ifEmpty { listOf("No active SIM") }
+            simSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+            val saved = prefs.getInt("subId", -1)
+            val selected = subscriptions.indexOfFirst { it.subscriptionId == saved }
+            if (selected >= 0) simSpinner.setSelection(selected)
+        } catch (e: Exception) { status.text = "SIM detection error: ${e.message}" }
     }
 
-    private fun updateSimSpinner() {
-        val labels = subscriptions.mapIndexed { index, info ->
-            val slot = if (info.simSlotIndex >= 0) "SIM ${info.simSlotIndex + 1}" else "SIM ${index + 1}"
-            val carrier = info.carrierName?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown operator"
-            "$slot — $carrier"
-        }.ifEmpty { listOf("No active SIM available") }
+    private fun saveSettings() {
+        val url = endpoint.text.toString().trim().trimEnd('/')
+        val deviceToken = token.text.toString().trim()
+        if (!url.startsWith("https://") || deviceToken.isBlank()) {
+            Toast.makeText(this, "HTTPS URL and device token are required", Toast.LENGTH_LONG).show(); return
+        }
+        val i = simSpinner.selectedItemPosition
+        if (i !in subscriptions.indices) { Toast.makeText(this, "Select an active SIM", Toast.LENGTH_LONG).show(); return }
+        prefs.edit().putString("endpoint", url).putString("token", deviceToken)
+            .putInt("subId", subscriptions[i].subscriptionId).apply()
+        Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show()
+    }
 
-        simSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-        simSpinner.isEnabled = subscriptions.isNotEmpty()
+    private fun startAutomation() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            smsPermission.launch(Manifest.permission.SEND_SMS); return
+        }
+        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        val request = PeriodicWorkRequestBuilder<SmsQueueWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(constraints).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork("joghonnno-sms-poll", ExistingPeriodicWorkPolicy.UPDATE, request)
+        val once = OneTimeWorkRequestBuilder<SmsQueueWorker>().setConstraints(constraints).build()
+        WorkManager.getInstance(this).enqueue(once)
+        status.text = "Automation enabled. Queue check scheduled; Android may delay background work."
     }
 
     private fun refreshStatus() {
-        val hasTelephony = packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
-        val permission = ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
-        val phonePermission = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
-        status.text = buildString {
-            append("Device: ").append(android.os.Build.MANUFACTURER).append(" ").append(android.os.Build.MODEL).append("\n")
-            append("Android: ").append(android.os.Build.VERSION.RELEASE).append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n")
-            append("Telephony hardware: ").append(if (hasTelephony) "Available" else "Not detected").append("\n")
-            append("SMS permission: ").append(if (permission) "Granted" else "Not granted").append("\n")
-            append("SIM information permission: ").append(if (phonePermission) "Granted" else "Not granted")
-        }
-    }
-
-    private fun sendTestSms() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, "Grant SMS permission first", Toast.LENGTH_LONG).show()
-            return
-        }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, "Allow Phone permission, then refresh SIM cards", Toast.LENGTH_LONG).show()
-            requestSimAccessAndLoad()
-            return
-        }
-        val selectedIndex = simSpinner.selectedItemPosition
-        if (selectedIndex !in subscriptions.indices) {
-            Toast.makeText(this, "No active SIM selected. Tap Refresh / Detect SIM Cards.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        val number = numberInput.text.toString().trim()
-        val message = messageInput.text.toString().trim()
-        if (number.isBlank() || message.isBlank()) {
-            Toast.makeText(this, "Enter a recipient and message", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        try {
-            val selectedSim = subscriptions[selectedIndex]
-            val smsManager = getSystemService(SmsManager::class.java).createForSubscriptionId(selectedSim.subscriptionId)
-            val parts = smsManager.divideMessage(message)
-            smsManager.sendMultipartTextMessage(number, null, parts, null, null)
-            val simLabel = "SIM ${selectedSim.simSlotIndex + 1} — ${selectedSim.carrierName}"
-            Toast.makeText(this, "SMS handed to Android using $simLabel", Toast.LENGTH_LONG).show()
-        } catch (error: Exception) {
-            Toast.makeText(this, "SMS failed: ${error.message}", Toast.LENGTH_LONG).show()
-        }
+        val sms = ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+        val phone = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        status.text = "Android ${android.os.Build.VERSION.RELEASE} · SMS permission: ${if(sms) "Granted" else "Not granted"} · SIM access: ${if(phone) "Granted" else "Not granted"}"
     }
 }
