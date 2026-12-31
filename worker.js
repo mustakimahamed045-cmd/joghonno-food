@@ -36,6 +36,7 @@ const ensurePizzaSizes=async e=>e.DB.prepare("CREATE TABLE IF NOT EXISTS food_si
 let smsSchemaReady=false;
 const ensureSmsSchema=async e=>{
  if(smsSchemaReady)return;
+ await e.DB.prepare("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY,value TEXT NOT NULL DEFAULT '')").run();
  await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_templates (event_key TEXT PRIMARY KEY,label TEXT NOT NULL,body TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_devices (id INTEGER PRIMARY KEY AUTOINCREMENT,device_name TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,active INTEGER NOT NULL DEFAULT 1,last_seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_queue (id INTEGER PRIMARY KEY AUTOINCREMENT,order_id INTEGER,phone TEXT NOT NULL,message TEXT NOT NULL,kind TEXT NOT NULL,event_key TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'queued',attempts INTEGER NOT NULL DEFAULT 0,available_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,locked_at TEXT,sent_at TEXT,error TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,FOREIGN KEY(order_id) REFERENCES orders(id))").run();
