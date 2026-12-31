@@ -2,8 +2,8 @@ name: Android compatibility test APK
 on:
   workflow_dispatch:
   push:
-    paths:
-      - "sms-gateway-prototype/**"
+    branches:
+      - sms-gateway-prototype
 
 jobs:
   build:
