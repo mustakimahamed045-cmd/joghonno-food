@@ -25,3 +25,6 @@ Output:
 
 ## Important
 The app intentionally does not run a background service, poll Cloudflare, store API credentials, import contacts, or send bulk messages. Those features will be added only after the device permission and SIM test succeeds.
+
+## CI build
+A GitHub Actions workflow at `.github/workflows/sms-gateway-android-build.yml` builds the debug APK on pushes to the `sms-gateway-prototype` branch and stores it as a 14-day artifact.
