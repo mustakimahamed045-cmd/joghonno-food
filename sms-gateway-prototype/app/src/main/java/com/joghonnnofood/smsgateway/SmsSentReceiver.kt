@@ -27,6 +27,7 @@ class SmsSentReceiver : BroadcastReceiver() {
                 SmsManager.RESULT_ERROR_GENERIC_FAILURE -> "Carrier or modem failure"
                 else -> "SMS send failed"
             }
+            val pending = goAsync()
             Thread {
                 try {
                     val c = URL("$endpoint/api/sms/device/ack").openConnection() as HttpURLConnection
@@ -36,7 +37,10 @@ class SmsSentReceiver : BroadcastReceiver() {
                     c.outputStream.use { it.write(body.toByteArray()) }
                     val response = if (c.responseCode in 200..299) c.inputStream else c.errorStream
                     response?.close(); c.disconnect()
-                } catch (_: Exception) { }
+                } catch (_: Exception) {
+                } finally {
+                    pending.finish()
+                }
             }.start()
         }
     }
